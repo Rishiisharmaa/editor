@@ -1,0 +1,8 @@
+.git
+.gitignore
+.agents
+.codex
+backend/target
+tests
+EDITOR_MODERNIZATION_AUDIT.md
+README.md
