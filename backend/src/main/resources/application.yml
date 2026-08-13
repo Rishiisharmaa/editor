@@ -1,0 +1,19 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: editor-backend
+
+editor:
+  ai:
+    provider: ${AI_PROVIDER:gemini}
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      model: ${OPENAI_MODEL:gpt-4.1-mini}
+      endpoint: ${OPENAI_ENDPOINT:https://api.openai.com/v1/responses}
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-flash-latest}
+      endpoint-template: ${GEMINI_ENDPOINT_TEMPLATE:https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent}
+      insecure-skip-tls-verify: ${GEMINI_INSECURE_SKIP_TLS_VERIFY:false}

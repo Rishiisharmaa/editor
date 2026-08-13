@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Embeddable Document Editor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/jodit@4.2.47/es2021/jodit.min.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <header class="app-header">
+      <h1>Embeddable Editor</h1>
+      <p>Formatting tool with DOCX import support (text + images).</p>
+    </header>
+
+    <section class="editor-card" aria-label="Rich text editor">
+      <div class="editor-controls" aria-label="Editor controls">
+        <div class="controls-row controls-row--primary">
+          <div class="control-group" aria-label="Import and export">
+            <button id="importDocxBtn" type="button" class="primary-btn">Import DOCX</button>
+            <input id="docxInput" type="file" accept=".docx,.doc" hidden />
+            <input id="htmlInput" type="file" accept=".html,.htm" hidden />
+          </div>
+
+          <div class="control-group" aria-label="Document processing">
+            <button id="generatePdfBtn" type="button" class="muted-btn">Generate PDF</button>
+            <button id="printBtn" type="button" class="muted-btn">Print</button>
+          </div>
+
+          <details class="control-group control-dropdown" aria-label="Insert tools">
+            <summary class="dropdown-toggle">Insert</summary>
+            <div class="dropdown-panel dropdown-panel--actions">
+              <button id="insertImageBtn" type="button" class="muted-btn">Upload Image</button>
+              <input id="imageInput" type="file" accept="image/*" hidden />
+            </div>
+          </details>
+
+          <details class="control-group control-dropdown" aria-label="Header and footer tools">
+            <summary class="dropdown-toggle">Header/Footer</summary>
+            <div class="dropdown-panel">
+              <div class="header-footer-grid" aria-label="Header and footer controls">
+                <label class="toggle-field" for="showHeaderCheckbox">
+                  <input id="showHeaderCheckbox" type="checkbox" />
+                  <span>Show Header</span>
+                </label>
+                <label class="text-field" for="headerTextInput">
+                  <span class="toolbar-field__label">Header Text</span>
+                  <input id="headerTextInput" class="toolbar-text" type="text" maxlength="120" placeholder="Optional header text" />
+                </label>
+                <label class="toggle-field" for="showFooterCheckbox">
+                  <input id="showFooterCheckbox" type="checkbox" />
+                  <span>Show Footer</span>
+                </label>
+                <label class="text-field" for="footerTextInput">
+                  <span class="toolbar-field__label">Footer Text</span>
+                  <input id="footerTextInput" class="toolbar-text" type="text" maxlength="120" placeholder="Optional footer text" />
+                </label>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div class="controls-row controls-row--secondary">
+          <details class="control-group control-dropdown" aria-label="AI helpers">
+            <summary class="dropdown-toggle">AI Tools</summary>
+            <div class="dropdown-panel dropdown-panel--actions">
+              <button id="aiRewriteBtn" type="button" class="muted-btn">AI Rewrite</button>
+              <button id="aiSummarizeBtn" type="button" class="muted-btn">AI Summarize</button>
+              <button id="aiGrammarBtn" type="button" class="muted-btn">AI Fix Grammar</button>
+            </div>
+          </details>
+
+          <details class="control-group control-dropdown" open aria-label="Page layout and margins">
+            <summary class="dropdown-toggle">Margin Controls</summary>
+            <div class="dropdown-panel">
+              <div class="dropdown-content">
+                <label class="toolbar-field" for="marginPresetSelect">
+                  <span class="toolbar-field__label">Margins</span>
+                  <select id="marginPresetSelect" class="toolbar-select" aria-label="Margin preset">
+                    <option value="normal">Normal</option>
+                    <option value="narrow">Narrow</option>
+                    <option value="moderate">Moderate</option>
+                    <option value="wide">Wide</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </label>
+                <label class="toolbar-field" for="pageOrientationSelect">
+                  <span class="toolbar-field__label">Orientation</span>
+                  <select id="pageOrientationSelect" class="toolbar-select" aria-label="Page orientation">
+                    <option value="portrait">Portrait</option>
+                    <option value="landscape">Landscape</option>
+                  </select>
+                </label>
+                <button id="a4GuideBtn" type="button" class="muted-btn">A4 Guide: On</button>
+              </div>
+
+              <div class="margin-sliders" aria-label="Margin sliders">
+                <label class="slider-field" for="marginTopSlider">
+                  <span class="slider-field__label">Top</span>
+                  <input id="marginTopSlider" class="margin-slider" type="range" min="0" max="60" step="1" value="25" aria-label="Top margin in millimeters" />
+                  <span id="marginTopValue" class="slider-field__value">25mm</span>
+                </label>
+                <label class="slider-field" for="marginRightSlider">
+                  <span class="slider-field__label">Right</span>
+                  <input id="marginRightSlider" class="margin-slider" type="range" min="0" max="60" step="1" value="25" aria-label="Right margin in millimeters" />
+                  <span id="marginRightValue" class="slider-field__value">25mm</span>
+                </label>
+                <label class="slider-field" for="marginBottomSlider">
+                  <span class="slider-field__label">Bottom</span>
+                  <input id="marginBottomSlider" class="margin-slider" type="range" min="0" max="60" step="1" value="25" aria-label="Bottom margin in millimeters" />
+                  <span id="marginBottomValue" class="slider-field__value">25mm</span>
+                </label>
+                <label class="slider-field" for="marginLeftSlider">
+                  <span class="slider-field__label">Left</span>
+                  <input id="marginLeftSlider" class="margin-slider" type="range" min="0" max="60" step="1" value="25" aria-label="Left margin in millimeters" />
+                  <span id="marginLeftValue" class="slider-field__value">25mm</span>
+                </label>
+              </div>
+
+            </div>
+          </details>
+
+          <div class="control-group" aria-label="Draft actions">
+            <button id="restoreDraftBtn" type="button" class="muted-btn">Restore Draft</button>
+            <button id="clearBtn" type="button" class="muted-btn">Clear</button>
+          </div>
+
+          <div class="control-meta">
+            <span class="page-break-legend" aria-hidden="true"></span>
+            <span id="statusText" aria-live="polite">Ready</span>
+            <span id="metricsText" aria-live="polite">Words: 0 | Characters: 0</span>
+          </div>
+        </div>
+      </div>
+      <textarea id="editor"></textarea>
+    </section>
+
+    <textarea id="editorPayload" hidden></textarea>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/jodit@4.2.47/es2021/jodit.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+  <script src="rich-editor-plugin.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
