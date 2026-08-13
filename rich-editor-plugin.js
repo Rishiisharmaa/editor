@@ -36,6 +36,12 @@
       printBtnSelector: "#printBtn",
       restoreDraftBtnSelector: "#restoreDraftBtn",
       clearBtnSelector: "#clearBtn",
+      toolbarModeBtnSelector: "#toolbarModeBtn",
+      focusModeBtnSelector: "#focusModeBtn",
+      outlineBtnSelector: "#outlineBtn",
+      closeOutlineBtnSelector: "#closeOutlineBtn",
+      commandPaletteBtnSelector: "#commandPaletteBtn",
+      toolbarModeKey: "embedded-editor-toolbar-mode-v1",
       draftKey: "embedded-editor-draft-v1",
       layoutKey: "embedded-editor-layout-v1",
       apiBaseUrl: "http://localhost:8080/api/v1/documents",
@@ -89,6 +95,19 @@
     const restoreDraftBtn = document.querySelector(cfg.restoreDraftBtnSelector);
     const clearBtn = document.querySelector(cfg.clearBtnSelector);
     const editorElement = document.querySelector(cfg.editorSelector);
+    const toolbarModeBtn = document.querySelector(cfg.toolbarModeBtnSelector);
+    const focusModeBtn = document.querySelector(cfg.focusModeBtnSelector);
+    const outlineBtn = document.querySelector(cfg.outlineBtnSelector);
+    const closeOutlineBtn = document.querySelector(cfg.closeOutlineBtnSelector);
+    const editorOutline = document.querySelector("#editorOutline");
+    const outlineList = document.querySelector("#outlineList");
+    const commandPaletteBtn = document.querySelector(cfg.commandPaletteBtnSelector);
+    const commandPalette = document.querySelector("#commandPalette");
+    const commandSearch = document.querySelector("#commandSearch");
+    const commandList = document.querySelector("#commandList");
+    const contextToolbar = document.querySelector("#contextToolbar");
+    const saveState = document.querySelector("#saveState");
+    const statusMetrics = document.querySelector("#statusMetrics");
 
     const defaultLayout = {
       pageSize: "A4",
@@ -347,6 +366,60 @@
         "ul,ol,outdent,indent,|,align,|,table,link,|,hr,eraser,fullsize",
     });
 
+    const performanceStats = {
+      initializedAt: performance.now(),
+      changeCount: 0,
+      lastChangeProcessingMs: 0,
+      maxChangeProcessingMs: 0,
+    };
+    let payloadTimer = 0;
+    let metricsTimer = 0;
+    let draftTimer = 0;
+    let outlineTimer = 0;
+    let lastSavedHtml = "";
+    let paletteSelection = 0;
+
+    function debounceTimer(currentTimer, callback, delay) {
+      window.clearTimeout(currentTimer);
+      return window.setTimeout(callback, delay);
+    }
+
+    function openRecoveryDatabase() {
+      if (!("indexedDB" in window)) {
+        return Promise.resolve(null);
+      }
+      return new Promise((resolve) => {
+        const request = indexedDB.open("RichDocEditorRecovery", 1);
+        request.onupgradeneeded = () => {
+          const database = request.result;
+          if (!database.objectStoreNames.contains("drafts")) {
+            database.createObjectStore("drafts");
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+      });
+    }
+
+    const recoveryDatabase = openRecoveryDatabase();
+
+    async function saveRecoveryCopy(html) {
+      const database = await recoveryDatabase;
+      if (!database) return;
+      try {
+        const transaction = database.transaction("drafts", "readwrite");
+        transaction.objectStore("drafts").put({ html, savedAt: Date.now() }, cfg.draftKey);
+      } catch (error) {
+        console.warn("Local recovery copy could not be written.", error);
+      }
+    }
+
+    function setSaveState(label, state) {
+      if (!saveState) return;
+      saveState.textContent = label;
+      saveState.dataset.state = state || "";
+    }
+
     function setStatus(message, isError) {
       if (!statusText) {
         return;
@@ -362,13 +435,13 @@
     }
 
     function updateMetrics() {
-      if (!metricsText) {
-        return;
-      }
-      const text = textFromHtml(editor.value);
+      const text = ((editor.editor && editor.editor.textContent) || textFromHtml(editor.value))
+        .replace(/\u00a0/g, " ")
+        .trim();
       const words = text ? text.split(/\s+/).length : 0;
       const characters = text.length;
-      metricsText.textContent = `Words: ${words} | Characters: ${characters}`;
+      if (metricsText) metricsText.textContent = `Words: ${words} | Characters: ${characters}`;
+      if (statusMetrics) statusMetrics.textContent = `Words: ${words} · Characters: ${characters}`;
     }
 
     function syncPayload() {
@@ -381,7 +454,35 @@
     }
 
     function saveDraft() {
-      localStorage.setItem(cfg.draftKey, editor.value || "<p><br></p>");
+      const html = editor.value || "<p><br></p>";
+      if (html === lastSavedHtml) return;
+      try {
+        localStorage.setItem(cfg.draftKey, html);
+        lastSavedHtml = html;
+        setSaveState("Saved locally", "saved");
+        saveRecoveryCopy(html);
+      } catch (error) {
+        setSaveState("Changes preserved in this tab", "error");
+        console.error("Draft save failed.", error);
+      }
+    }
+
+    function scheduleChangeProcessing() {
+      setSaveState(navigator.onLine ? "Unsaved changes" : "Offline · changes pending", "saving");
+      payloadTimer = debounceTimer(payloadTimer, syncPayload, 80);
+      metricsTimer = debounceTimer(metricsTimer, updateMetrics, 140);
+      draftTimer = debounceTimer(draftTimer, saveDraft, 700);
+      outlineTimer = debounceTimer(outlineTimer, updateOutline, 500);
+    }
+
+    function flushPendingChanges() {
+      window.clearTimeout(payloadTimer);
+      window.clearTimeout(metricsTimer);
+      window.clearTimeout(draftTimer);
+      window.clearTimeout(outlineTimer);
+      syncPayload();
+      updateMetrics();
+      saveDraft();
     }
 
     function loadDraft() {
@@ -620,6 +721,207 @@
 
       return response.blob();
     }
+
+    function executeEditorCommand(command) {
+      const commands = {
+        bold: () => editor.execCommand("bold"),
+        italic: () => editor.execCommand("italic"),
+        underline: () => editor.execCommand("underline"),
+        heading1: () => editor.execCommand("formatBlock", false, "h1"),
+        heading2: () => editor.execCommand("formatBlock", false, "h2"),
+        heading3: () => editor.execCommand("formatBlock", false, "h3"),
+        bulletList: () => editor.execCommand("insertUnorderedList"),
+        numberedList: () => editor.execCommand("insertOrderedList"),
+        pageBreak: () => editor.s.insertHTML('<div class="page-break" style="page-break-before: always;"><br></div>'),
+        table: () => editor.s.insertHTML('<table><tbody><tr><td><br></td><td><br></td></tr><tr><td><br></td><td><br></td></tr></tbody></table><p><br></p>'),
+        link: () => {
+          const url = window.prompt("Enter link URL", "https://");
+          if (url) editor.execCommand("createLink", false, url);
+        },
+        image: () => imageInput && imageInput.click(),
+      };
+      if (!commands[command]) return false;
+      commands[command]();
+      scheduleChangeProcessing();
+      return true;
+    }
+
+    const paletteCommands = [
+      { id: "heading1", label: "Heading 1", detail: "/heading1" },
+      { id: "heading2", label: "Heading 2", detail: "/heading2" },
+      { id: "heading3", label: "Heading 3", detail: "/heading3" },
+      { id: "table", label: "Insert table", detail: "/table" },
+      { id: "image", label: "Upload image", detail: "/image" },
+      { id: "link", label: "Insert link", detail: "/link" },
+      { id: "bulletList", label: "Bullet list", detail: "/list" },
+      { id: "numberedList", label: "Numbered list", detail: "/numbered" },
+      { id: "pageBreak", label: "Page break", detail: "/pagebreak" },
+      { id: "bold", label: "Bold", detail: "Ctrl+B" },
+      { id: "italic", label: "Italic", detail: "Ctrl+I" },
+    ];
+
+    function filteredPaletteCommands() {
+      const query = (commandSearch && commandSearch.value || "").trim().toLowerCase().replace(/^\//, "");
+      return paletteCommands.filter((item) => `${item.label} ${item.detail}`.toLowerCase().includes(query));
+    }
+
+    function renderCommandList() {
+      if (!commandList) return;
+      const items = filteredPaletteCommands();
+      paletteSelection = Math.max(0, Math.min(paletteSelection, items.length - 1));
+      commandList.replaceChildren();
+      items.forEach((item, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "command-item";
+        button.setAttribute("role", "option");
+        button.setAttribute("aria-selected", String(index === paletteSelection));
+        button.dataset.command = item.id;
+        const label = document.createElement("span");
+        label.textContent = item.label;
+        const detail = document.createElement("small");
+        detail.textContent = item.detail;
+        button.append(label, detail);
+        button.addEventListener("click", () => {
+          closeCommandPalette();
+          executeEditorCommand(item.id);
+        });
+        commandList.appendChild(button);
+      });
+    }
+
+    function openCommandPalette(initialQuery) {
+      if (!commandPalette || !commandSearch) return;
+      commandPalette.hidden = false;
+      commandSearch.value = initialQuery || "";
+      paletteSelection = 0;
+      renderCommandList();
+      window.requestAnimationFrame(() => commandSearch.focus());
+    }
+
+    function closeCommandPalette() {
+      if (!commandPalette) return;
+      commandPalette.hidden = true;
+      editor.focus();
+    }
+
+    function updateOutline() {
+      if (!outlineList || !editor.editor) return;
+      const headings = Array.from(editor.editor.querySelectorAll("h1,h2,h3,h4,h5,h6"));
+      outlineList.replaceChildren();
+      if (!headings.length) {
+        const empty = document.createElement("p");
+        empty.className = "outline-empty";
+        empty.textContent = "Add headings to navigate this document.";
+        outlineList.appendChild(empty);
+        return;
+      }
+      headings.forEach((heading, index) => {
+        if (!heading.id) heading.id = `editor-heading-${index + 1}`;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "outline-item";
+        button.dataset.level = heading.tagName.slice(1);
+        button.textContent = heading.textContent.trim() || `Untitled heading ${index + 1}`;
+        button.addEventListener("click", () => {
+          heading.scrollIntoView({ behavior: "smooth", block: "center" });
+          heading.focus({ preventScroll: true });
+        });
+        outlineList.appendChild(button);
+      });
+    }
+
+    function toggleOutline(forceOpen) {
+      if (!editorOutline) return;
+      const shouldOpen = typeof forceOpen === "boolean" ? forceOpen : editorOutline.hidden;
+      editorOutline.hidden = !shouldOpen;
+      if (outlineBtn) outlineBtn.setAttribute("aria-pressed", String(shouldOpen));
+      if (shouldOpen) updateOutline();
+    }
+
+    function updateContextToolbar() {
+      if (!contextToolbar || !editor.editor) return;
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed || !selection.rangeCount || !editor.editor.contains(selection.anchorNode)) {
+        contextToolbar.hidden = true;
+        return;
+      }
+      const rect = selection.getRangeAt(0).getBoundingClientRect();
+      if (!rect.width && !rect.height) return;
+      contextToolbar.hidden = false;
+      contextToolbar.style.left = `${Math.max(8, Math.min(window.innerWidth - 230, rect.left + rect.width / 2 - 90))}px`;
+      contextToolbar.style.top = `${Math.max(8, rect.top - 48)}px`;
+    }
+
+    const savedToolbarMode = localStorage.getItem(cfg.toolbarModeKey) === "compact" ? "compact" : "expanded";
+    document.body.dataset.toolbarMode = savedToolbarMode;
+    if (toolbarModeBtn) {
+      toolbarModeBtn.setAttribute("aria-pressed", String(savedToolbarMode === "compact"));
+      toolbarModeBtn.textContent = savedToolbarMode === "compact" ? "Expanded toolbar" : "Compact toolbar";
+      toolbarModeBtn.addEventListener("click", () => {
+        const mode = document.body.dataset.toolbarMode === "compact" ? "expanded" : "compact";
+        document.body.dataset.toolbarMode = mode;
+        localStorage.setItem(cfg.toolbarModeKey, mode);
+        toolbarModeBtn.setAttribute("aria-pressed", String(mode === "compact"));
+        toolbarModeBtn.textContent = mode === "compact" ? "Expanded toolbar" : "Compact toolbar";
+        setStatus(`${mode === "compact" ? "Compact" : "Expanded"} toolbar enabled.`);
+      });
+    }
+
+    if (focusModeBtn) {
+      focusModeBtn.addEventListener("click", () => {
+        const enabled = document.body.dataset.focusMode !== "on";
+        document.body.dataset.focusMode = enabled ? "on" : "off";
+        focusModeBtn.setAttribute("aria-pressed", String(enabled));
+        focusModeBtn.textContent = enabled ? "Exit focus" : "Focus mode";
+      });
+    }
+    if (outlineBtn) outlineBtn.addEventListener("click", () => toggleOutline());
+    if (closeOutlineBtn) closeOutlineBtn.addEventListener("click", () => toggleOutline(false));
+    if (commandPaletteBtn) commandPaletteBtn.addEventListener("click", () => openCommandPalette());
+    if (commandSearch) {
+      commandSearch.addEventListener("input", () => { paletteSelection = 0; renderCommandList(); });
+      commandSearch.addEventListener("keydown", (event) => {
+        const items = filteredPaletteCommands();
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const direction = event.key === "ArrowDown" ? 1 : -1;
+          paletteSelection = (paletteSelection + direction + items.length) % Math.max(items.length, 1);
+          renderCommandList();
+        } else if (event.key === "Enter" && items[paletteSelection]) {
+          event.preventDefault();
+          const command = items[paletteSelection].id;
+          closeCommandPalette();
+          executeEditorCommand(command);
+        }
+      });
+    }
+    if (commandPalette) commandPalette.addEventListener("mousedown", (event) => {
+      if (event.target === commandPalette) closeCommandPalette();
+    });
+    if (contextToolbar) contextToolbar.addEventListener("mousedown", (event) => {
+      const button = event.target.closest("[data-editor-command]");
+      if (!button) return;
+      event.preventDefault();
+      executeEditorCommand(button.dataset.editorCommand);
+      contextToolbar.hidden = true;
+    });
+    if (editor.editor) {
+      editor.editor.addEventListener("mouseup", () => window.requestAnimationFrame(updateContextToolbar));
+      editor.editor.addEventListener("keyup", () => window.requestAnimationFrame(updateContextToolbar));
+    }
+    document.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "/") {
+        event.preventDefault();
+        openCommandPalette();
+      } else if (event.key === "Escape") {
+        if (commandPalette && !commandPalette.hidden) closeCommandPalette();
+        else if (document.body.dataset.focusMode === "on" && focusModeBtn) focusModeBtn.click();
+        else if (contextToolbar) contextToolbar.hidden = true;
+      }
+    });
+    window.addEventListener("online", () => setSaveState("Online · draft saved locally", "saved"));
+    window.addEventListener("offline", () => setSaveState("Offline · changes remain local", "saving"));
 
     if (importDocxBtn && docxInput) {
       importDocxBtn.addEventListener("click", () => {
@@ -875,12 +1177,17 @@
     }
 
     editor.events.on("change", () => {
-      syncPayload();
-      updateMetrics();
-      saveDraft();
+      const startedAt = performance.now();
+      scheduleChangeProcessing();
+      performanceStats.changeCount += 1;
+      performanceStats.lastChangeProcessingMs = performance.now() - startedAt;
+      performanceStats.maxChangeProcessingMs = Math.max(
+        performanceStats.maxChangeProcessingMs,
+        performanceStats.lastChangeProcessingMs
+      );
     });
 
-    window.addEventListener("beforeunload", saveDraft);
+    window.addEventListener("beforeunload", flushPendingChanges);
 
     const existingDraft = localStorage.getItem(cfg.draftKey);
     if (existingDraft) {
@@ -929,7 +1236,14 @@
       generatePdf: async (printProfile) => {
         return generatePdfWithBackend(printProfile || getActivePrintProfile());
       },
+      executeCommand: executeEditorCommand,
+      openCommandPalette,
+      getPerformanceStats: () => ({
+        ...performanceStats,
+        startupMs: performance.now() - performanceStats.initializedAt,
+      }),
       destroy: () => {
+        flushPendingChanges();
         editor.destruct();
       },
     };

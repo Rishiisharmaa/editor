@@ -18,15 +18,31 @@
     </header>
 
     <section class="editor-card" aria-label="Rich text editor">
+      <div class="editor-commandbar" role="toolbar" aria-label="Editor view controls">
+        <div class="editor-commandbar__title">
+          <span class="document-indicator" aria-hidden="true"></span>
+          <span>Document workspace</span>
+        </div>
+        <div class="editor-commandbar__actions">
+          <button id="commandPaletteBtn" type="button" class="icon-text-btn" title="Command palette (Ctrl+/)">Commands</button>
+          <button id="outlineBtn" type="button" class="icon-text-btn" aria-pressed="false">Outline</button>
+          <button id="toolbarModeBtn" type="button" class="icon-text-btn" aria-pressed="false">Compact toolbar</button>
+          <button id="focusModeBtn" type="button" class="icon-text-btn" aria-pressed="false">Focus mode</button>
+        </div>
+      </div>
       <div class="editor-controls" aria-label="Editor controls">
         <div class="controls-row controls-row--primary">
           <div class="control-group" aria-label="Import and export">
             <button id="importDocxBtn" type="button" class="primary-btn">Import DOCX</button>
+            <button id="importHtmlBtn" type="button" class="muted-btn" hidden>Import HTML</button>
+            <button id="exportHtmlBtn" type="button" class="muted-btn" hidden>Export HTML</button>
+            <button id="exportTextBtn" type="button" class="muted-btn" hidden>Export Text</button>
             <input id="docxInput" type="file" accept=".docx,.doc" hidden />
             <input id="htmlInput" type="file" accept=".html,.htm" hidden />
           </div>
 
           <div class="control-group" aria-label="Document processing">
+            <button id="normalizeBtn" type="button" class="muted-btn" hidden>Normalize HTML</button>
             <button id="generatePdfBtn" type="button" class="muted-btn">Generate PDF</button>
             <button id="printBtn" type="button" class="muted-btn">Print</button>
           </div>
@@ -136,11 +152,43 @@
           </div>
         </div>
       </div>
-      <textarea id="editor"></textarea>
+      <div class="editor-layout">
+        <aside id="editorOutline" class="editor-outline" aria-label="Document outline" hidden>
+          <div class="editor-outline__header">
+            <strong>Document outline</strong>
+            <button id="closeOutlineBtn" type="button" class="icon-only-btn" aria-label="Close document outline">×</button>
+          </div>
+          <nav id="outlineList" aria-label="Document headings"></nav>
+        </aside>
+        <div class="editor-stage">
+          <textarea id="editor"></textarea>
+          <div id="contextToolbar" class="context-toolbar" role="toolbar" aria-label="Selection formatting" hidden>
+            <button type="button" data-editor-command="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+            <button type="button" data-editor-command="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+            <button type="button" data-editor-command="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+            <button type="button" data-editor-command="link" title="Insert link">Link</button>
+          </div>
+        </div>
+      </div>
+      <footer class="editor-statusbar" aria-label="Document status">
+        <span id="saveState" role="status" aria-live="polite">Saved locally</span>
+        <span id="statusMetrics">Words: 0 · Characters: 0</span>
+        <span class="editor-statusbar__hint">Ctrl+/ Commands · Esc Close</span>
+      </footer>
     </section>
 
     <textarea id="editorPayload" hidden></textarea>
   </main>
+
+  <div id="commandPalette" class="command-palette" role="dialog" aria-modal="true" aria-labelledby="commandPaletteTitle" hidden>
+    <div class="command-palette__panel">
+      <h2 id="commandPaletteTitle">Insert or format</h2>
+      <label class="sr-only" for="commandSearch">Search editor commands</label>
+      <input id="commandSearch" type="search" placeholder="Type a command, for example heading or table…" autocomplete="off" />
+      <div id="commandList" class="command-list" role="listbox" aria-label="Editor commands"></div>
+      <p class="command-palette__help">↑↓ Navigate · Enter Run · Esc Close</p>
+    </div>
+  </div>
 
   <script src="https://cdn.jsdelivr.net/npm/jodit@4.2.47/es2021/jodit.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
